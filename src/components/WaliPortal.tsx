@@ -27,6 +27,7 @@ import {
   saveGuardianBinding,
   saveMutabaahLog,
   setLocalSavedBinding,
+  subscribeSantriTargets,
 } from '../lib/firestoreService';
 import {
   addDaysToDateKey,
@@ -121,6 +122,8 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
   // Active child data
   const [santriProfile, setSantriProfile] = useState<SantriProfile | null>(null);
   const [targets, setTargets] = useState<MurajaahTarget[]>([]);
+  const [targetsError, setTargetsError] = useState<string | null>(null);
+  const [targetsRefreshing, setTargetsRefreshing] = useState(false);
   const [logs, setLogs] = useState<MutabaahLog[]>([]);
   const [dataLoading, setDataLoading] = useState(false);
 
@@ -189,33 +192,76 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
     };
   }, [authReady, user?.uid]);
 
-  // Load Santri Profile, Targets, and Logs once bound
+  // Load Santri Profile and Logs independently once bound (don't let one failure block targets)
   useEffect(() => {
     let active = true;
     async function loadChildData() {
       if (!user || !binding?.santriId) return;
       setDataLoading(true);
-      try {
-        const [profile, targetList, logList] = await Promise.all([
-          loadSantriProfile(binding.santriId),
-          loadSantriTargets(binding.santriId),
-          loadSantriLogs(binding.santriId),
-        ]);
-        if (!active) return;
-        setSantriProfile(profile);
-        setTargets(targetList);
-        setLogs(logList);
-      } catch (err) {
-        console.error(err);
-      } finally {
-        if (active) setDataLoading(false);
+      const [profileRes, logRes] = await Promise.allSettled([
+        loadSantriProfile(binding.santriId),
+        loadSantriLogs(binding.santriId),
+      ]);
+      if (!active) return;
+      if (profileRes.status === 'fulfilled') {
+        setSantriProfile(profileRes.value);
+      } else {
+        console.error('Failed loading santri profile:', profileRes.reason);
       }
+      if (logRes.status === 'fulfilled') {
+        setLogs(logRes.value);
+      } else {
+        console.error('Failed loading mutabaah logs:', logRes.reason);
+      }
+      setDataLoading(false);
     }
     loadChildData();
     return () => {
       active = false;
     };
   }, [user?.uid, binding?.santriId]);
+
+  // Real-time subscription for Ustadz muraja'ah targets
+  useEffect(() => {
+    if (!user || !binding?.santriId) {
+      setTargets([]);
+      setTargetsError(null);
+      return;
+    }
+    setTargetsError(null);
+    const unsubscribe = subscribeSantriTargets(
+      binding.santriId,
+      (list) => {
+        setTargets(list);
+        setTargetsError(null);
+      },
+      (errMsg) => {
+        setTargetsError(errMsg);
+      }
+    );
+    return () => {
+      unsubscribe();
+    };
+  }, [user?.uid, binding?.santriId]);
+
+  async function handleRefreshTargets() {
+    if (!user || !binding?.santriId) return;
+    setTargetsRefreshing(true);
+    setTargetsError(null);
+    try {
+      const list = await loadSantriTargets(binding.santriId);
+      setTargets(list);
+    } catch (err) {
+      console.error('Manual target refresh failed:', err);
+      setTargetsError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal memuat jadwal target muraja\'ah.'
+      );
+    } finally {
+      setTargetsRefreshing(false);
+    }
+  }
 
   const targetsByDate = useMemo(() => {
     const map = new Map<string, MurajaahTarget>();
@@ -238,7 +284,11 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
   const tomorrowTarget = targetsByDate.get(tomorrowKey);
   const existingLog = logsByDate.get(activeDate);
   const upcomingTargets = useMemo(
-    () => targets.filter((t) => t.date >= activeDate).slice(0, 7),
+    () =>
+      targets
+        .filter((t) => t.date >= activeDate)
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .slice(0, 14),
     [targets, activeDate]
   );
 
@@ -1219,14 +1269,48 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
                           <h3 className="text-base font-bold text-slate-900">
                             Jadwal Target Muraja'ah Mendatang
                           </h3>
-                          <span className="text-xs text-slate-500 tabular-nums">
-                            {upcomingTargets.length} jadwal
-                          </span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="text-xs text-slate-500 tabular-nums">
+                              {upcomingTargets.length} jadwal
+                            </span>
+                            <button
+                              type="button"
+                              onClick={handleRefreshTargets}
+                              disabled={targetsRefreshing}
+                              aria-label="Muat ulang jadwal target"
+                              className="p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-slate-100 rounded-lg transition-colors disabled:opacity-50"
+                            >
+                              <RefreshCw
+                                className={`w-3.5 h-3.5 ${
+                                  targetsRefreshing ? 'animate-spin' : ''
+                                }`}
+                              />
+                            </button>
+                          </div>
                         </div>
-                        {upcomingTargets.length === 0 ? (
+
+                        {targetsError ? (
+                          <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 space-y-2">
+                            <p>
+                              Jadwal target belum dapat dimuat dari database. Pastikan
+                              koneksi lancar lalu tekan muat ulang.
+                            </p>
+                            <button
+                              type="button"
+                              onClick={handleRefreshTargets}
+                              className="font-semibold text-rose-900 underline"
+                            >
+                              Muat Ulang Jadwal
+                            </button>
+                          </div>
+                        ) : upcomingTargets.length === 0 ? (
                           <p className="text-sm text-slate-500">
-                            Ustadz belum menambahkan jadwal target muraja'ah khusus
-                            untuk hari-hari mendatang.
+                            {targets.length > 0
+                              ? `Belum ada jadwal baru mulai ${formatIndonesianDate(
+                                  activeDate,
+                                  true
+                                )}. (${targets.length} jadwal sebelumnya sudah lewat.)`
+                              : "Ustadz belum menambahkan jadwal target muraja'ah khusus untuk hari-hari mendatang."}
                           </p>
                         ) : (
                           <ul className="divide-y divide-slate-100 text-sm">

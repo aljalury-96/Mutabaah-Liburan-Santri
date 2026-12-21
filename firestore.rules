@@ -292,7 +292,11 @@ service cloud.firestore {
 
     match /murajaahTargets/{targetId} {
       allow get: if isValidId(targetId) && (isUstaz() || (resource != null && isBoundGuardian(existing().santriId)));
-      allow list: if isUstaz() || isBoundGuardian(resource.data.santriId);
+      allow list: if isUstaz() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/guardianBindings/$(request.auth.uid)) &&
+        resource.data.santriId == get(/databases/$(database)/documents/guardianBindings/$(request.auth.uid)).data.santriId
+      );
       allow create: if isUstaz() &&
         isValidId(targetId) &&
         isValidMurajaahTarget(incoming(), targetId) &&
@@ -314,7 +318,11 @@ service cloud.firestore {
 
     match /mutabaahLogs/{logId} {
       allow get: if isValidId(logId) && (isUstaz() || (resource != null && isBoundGuardian(existing().santriId)));
-      allow list: if isUstaz() || isBoundGuardian(resource.data.santriId);
+      allow list: if isUstaz() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/guardianBindings/$(request.auth.uid)) &&
+        resource.data.santriId == get(/databases/$(database)/documents/guardianBindings/$(request.auth.uid)).data.santriId
+      );
       allow create: if isVerifiedUser() &&
         isValidId(logId) &&
         isValidMutabaahLog(incoming(), logId) &&

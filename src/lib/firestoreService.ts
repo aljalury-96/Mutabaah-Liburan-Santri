@@ -5,6 +5,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   query,
   serverTimestamp,
   setDoc,
@@ -155,21 +156,67 @@ export async function loadSantriProfile(santriId: string): Promise<SantriProfile
   }
 }
 
+function normalizeMurajaahTarget(raw: Record<string, unknown>, docId: string): MurajaahTarget {
+  const rawSantriId = typeof raw.santriId === 'string' ? raw.santriId.trim() : '';
+  let rawDate = typeof raw.date === 'string' ? raw.date.trim() : '';
+  if (!rawDate && docId.includes('__')) {
+    const parts = docId.split('__');
+    rawDate = parts[parts.length - 1].trim();
+  }
+  return {
+    santriId: rawSantriId || (docId.includes('__') ? docId.split('__')[0] : ''),
+    date: rawDate,
+    targetJuz: typeof raw.targetJuz === 'string' ? raw.targetJuz.trim() : '',
+    notes: typeof raw.notes === 'string' ? raw.notes.trim() : '',
+    updatedBy: typeof raw.updatedBy === 'string' ? raw.updatedBy : '',
+    updatedAt: raw.updatedAt,
+  };
+}
+
 export async function loadSantriTargets(santriId: string): Promise<MurajaahTarget[]> {
   const path = 'murajaahTargets';
   try {
     const q = query(
       collection(db, 'murajaahTargets'),
       where('santriId', '==', santriId),
-      limit(90)
+      limit(365)
     );
     const snap = await getDocs(q);
     return snap.docs
-      .map((d) => d.data() as MurajaahTarget)
+      .map((d) => normalizeMurajaahTarget(d.data() as Record<string, unknown>, d.id))
+      .filter((t) => t.date.length > 0)
       .sort((a, b) => a.date.localeCompare(b.date));
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
+}
+
+export function subscribeSantriTargets(
+  santriId: string,
+  onData: (targets: MurajaahTarget[]) => void,
+  onError: (message: string) => void
+): () => void {
+  const q = query(
+    collection(db, 'murajaahTargets'),
+    where('santriId', '==', santriId),
+    limit(365)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => normalizeMurajaahTarget(d.data() as Record<string, unknown>, d.id))
+        .filter((t) => t.date.length > 0)
+        .sort((a, b) => a.date.localeCompare(b.date));
+      onData(list);
+    },
+    (error) => {
+      console.error('Failed subscribing murajaahTargets:', error);
+      const msg =
+        error instanceof Error ? error.message : 'Gagal memuat jadwal target muraja\'ah.';
+      onError(msg);
+    }
+  );
 }
 
 export async function loadSantriLogs(santriId: string): Promise<MutabaahLog[]> {
