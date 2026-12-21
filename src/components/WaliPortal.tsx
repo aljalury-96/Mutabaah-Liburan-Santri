@@ -37,18 +37,21 @@ import {
   calcMurajaahPercent,
   calcOverallPercent,
   calcSholatPercent,
+  cleanTargetNotes,
   countKemandirianDone,
   countSholatSummary,
   DEFAULT_KEMANDIRIAN,
   DEFAULT_SHOLAT,
   formatBirthDate,
   formatIndonesianDate,
+  formatIndonesianDayMonth,
   formatPercent,
   formatSubmittedAt,
   getActiveReportingWindow,
   getPrayerPercent,
-  getRelativeDateLabel,
   getResolvedMurajaahStatus,
+  getShortRelativePrefix,
+  isSundayDateKey,
   KEMANDIRIAN_ITEMS,
   PRAYER_ITEMS,
   PRAYER_STATUS_OPTIONS,
@@ -125,6 +128,7 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
   const [targetsLoading, setTargetsLoading] = useState(false);
   const [targetsError, setTargetsError] = useState<string | null>(null);
   const [targetsRefreshing, setTargetsRefreshing] = useState(false);
+  const [showAllTargets, setShowAllTargets] = useState(false);
   const [logs, setLogs] = useState<MutabaahLog[]>([]);
   const [dataLoading, setDataLoading] = useState(false);
 
@@ -295,22 +299,77 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
   const tomorrowKey = addDaysToDateKey(activeDate, 1);
   const tomorrowTarget = targetsByDate.get(tomorrowKey);
   const existingLog = logsByDate.get(activeDate);
-  const upcomingTargets = useMemo(
-    () =>
-      targets
-        .filter((t) => t.date >= activeDate)
-        .sort((a, b) => a.date.localeCompare(b.date))
-        .slice(0, 14),
-    [targets, activeDate]
-  );
-  const recentPastTargets = useMemo(
-    () =>
-      targets
-        .filter((t) => t.date < activeDate)
-        .sort((a, b) => b.date.localeCompare(a.date))
-        .slice(0, 3),
-    [targets, activeDate]
-  );
+  const allTargetsSorted = useMemo(() => {
+    const byDate = new Map<string, MurajaahTarget>();
+    for (const t of targets) {
+      if (t.date) byDate.set(t.date, t);
+    }
+    return Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
+  }, [targets]);
+
+  const scheduleRowsWithHolidays = useMemo(() => {
+    if (allTargetsSorted.length === 0) {
+      return [] as Array<{
+        date: string;
+        targetJuz: string;
+        notes: string;
+        isHoliday: boolean;
+      }>;
+    }
+
+    const byDate = new Map<string, MurajaahTarget>();
+    for (const t of allTargetsSorted) {
+      byDate.set(t.date, t);
+    }
+
+    const rows: Array<{
+      date: string;
+      targetJuz: string;
+      notes: string;
+      isHoliday: boolean;
+    }> = [];
+
+    const firstDate = allTargetsSorted[0].date;
+    const lastDate = allTargetsSorted[allTargetsSorted.length - 1].date;
+
+    let cursor = firstDate;
+    let guard = 0;
+    while (cursor <= lastDate && guard < 180) {
+      const target = byDate.get(cursor);
+      if (target) {
+        rows.push({
+          date: target.date,
+          targetJuz: target.targetJuz,
+          notes: cleanTargetNotes(target.notes),
+          isHoliday: false,
+        });
+      } else if (isSundayDateKey(cursor)) {
+        rows.push({
+          date: cursor,
+          targetJuz: 'Libur',
+          notes: '',
+          isHoliday: true,
+        });
+      }
+      cursor = addDaysToDateKey(cursor, 1);
+      guard++;
+    }
+
+    // Append any targets outside the 180-day guard window safely
+    const included = new Set(rows.map((r) => r.date));
+    for (const t of allTargetsSorted) {
+      if (!included.has(t.date)) {
+        rows.push({
+          date: t.date,
+          targetJuz: t.targetJuz,
+          notes: cleanTargetNotes(t.notes),
+          isHoliday: false,
+        });
+      }
+    }
+
+    return rows.sort((a, b) => a.date.localeCompare(b.date));
+  }, [allTargetsSorted]);
 
   function resetFormToNeutral() {
     setSholat({ ...DEFAULT_SHOLAT });
@@ -1018,9 +1077,9 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
                                   santriProfile?.defaultTargetJuz ||
                                   'Belum ada target khusus tanggal ini'}
                               </p>
-                              {activeTarget?.notes ? (
+                              {cleanTargetNotes(activeTarget?.notes) ? (
                                 <p className="mt-1.5 text-sm text-slate-600 leading-relaxed">
-                                  Arahan Ustadz: {activeTarget.notes}
+                                  Arahan Ustadz: {cleanTargetNotes(activeTarget?.notes)}
                                 </p>
                               ) : (
                                 <p className="mt-1.5 text-xs text-slate-500">
@@ -1283,109 +1342,153 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
                         </div>
                       </section>
 
-                      {/* Jadwal Target Muraja'ah Mendatang (moved into Lapor) */}
-                      <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-3">
-                        <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
-                          <h3 className="text-base font-bold text-slate-900">
-                            Jadwal Target Muraja'ah Mendatang
-                          </h3>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <span className="text-xs text-slate-500 tabular-nums">
-                              {targetsLoading
-                                ? 'Memuat...'
-                                : targetsError
-                                ? 'Gagal memuat'
-                                : `${upcomingTargets.length} jadwal`}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={handleRefreshTargets}
-                              disabled={targetsRefreshing}
-                              aria-label="Muat ulang jadwal target"
-                              className="p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-slate-100 rounded-lg transition-colors disabled:opacity-50"
-                            >
-                              <RefreshCw
-                                className={`w-3.5 h-3.5 ${
-                                  targetsRefreshing ? 'animate-spin' : ''
-                                }`}
-                              />
-                            </button>
-                          </div>
+                      {/* Jadwal Target Muraja'ah Mendatang (expandable to show all holiday targets) */}
+                      <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+                        <div className="flex items-center justify-between gap-2 p-5 sm:px-6">
+                          <button
+                            type="button"
+                            onClick={() => setShowAllTargets((prev) => !prev)}
+                            aria-expanded={showAllTargets}
+                            className="flex-1 min-w-0 text-left flex items-center justify-between gap-3 group"
+                          >
+                            <div className="min-w-0">
+                              <h3 className="text-base font-bold text-slate-900 group-hover:text-emerald-700 transition-colors">
+                                Jadwal Target Muraja'ah Mendatang
+                              </h3>
+                              <p className="text-xs text-slate-500 mt-0.5">
+                                {showAllTargets
+                                  ? 'Menampilkan semua target selama liburan'
+                                  : 'Klik untuk melihat semua target selama liburan'}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="text-xs font-medium text-slate-500 tabular-nums">
+                                {targetsLoading
+                                  ? 'Memuat...'
+                                  : targetsError
+                                  ? 'Gagal memuat'
+                                  : `${allTargetsSorted.length} jadwal`}
+                              </span>
+                              {showAllTargets ? (
+                                <ChevronUp className="w-5 h-5 text-slate-400 group-hover:text-emerald-700 transition-colors" />
+                              ) : (
+                                <ChevronDown className="w-5 h-5 text-slate-400 group-hover:text-emerald-700 transition-colors" />
+                              )}
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleRefreshTargets}
+                            disabled={targetsRefreshing}
+                            aria-label="Muat ulang jadwal target"
+                            className="p-2 text-slate-500 hover:text-emerald-700 hover:bg-slate-100 rounded-lg transition-colors disabled:opacity-50 shrink-0"
+                          >
+                            <RefreshCw
+                              className={`w-4 h-4 ${
+                                targetsRefreshing ? 'animate-spin' : ''
+                              }`}
+                            />
+                          </button>
                         </div>
 
-                        {targetsLoading ? (
-                          <p className="text-sm text-slate-500">
-                            Memuat jadwal target muraja'ah dari database...
-                          </p>
-                        ) : targetsError ? (
-                          <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 space-y-2">
-                            <p className="font-semibold">
-                              Jadwal target belum dapat dimuat dari database.
-                            </p>
-                            <p className="leading-relaxed">{targetsError}</p>
-                            <button
-                              type="button"
-                              onClick={handleRefreshTargets}
-                              className="font-semibold text-rose-900 underline"
-                            >
-                              Muat Ulang Jadwal
-                            </button>
-                          </div>
-                        ) : upcomingTargets.length === 0 ? (
-                          <div className="space-y-3">
-                            <p className="text-sm text-slate-500">
-                              {recentPastTargets.length > 0
-                                ? `Belum ada jadwal baru mulai ${formatIndonesianDate(
-                                    activeDate,
-                                    true
-                                  )}. Berikut jadwal sebelumnya yang tercatat:`
-                                : `Belum ada jadwal target muraja'ah yang tercatat untuk ${
-                                    santriProfile?.name || binding.santriName
-                                  }.`}
-                            </p>
-                            {recentPastTargets.length > 0 && (
-                              <ul className="divide-y divide-slate-100 text-sm border-t border-slate-100 pt-1">
-                                {recentPastTargets.map((t) => (
-                                  <li key={t.date} className="py-2 opacity-80">
-                                    <p className="text-xs text-slate-500 tabular-nums">
-                                      {formatIndonesianDate(t.date, true)} (lewat)
-                                    </p>
-                                    <p className="font-semibold text-slate-700 mt-0.5">
-                                      {t.targetJuz}
-                                    </p>
-                                  </li>
-                                ))}
+                        {showAllTargets && (
+                          <div className="px-5 pb-5 sm:px-6 sm:pb-6 pt-3 border-t border-slate-100">
+                            {targetsLoading ? (
+                              <p className="text-sm text-slate-500">
+                                Memuat jadwal target muraja'ah dari database...
+                              </p>
+                            ) : targetsError ? (
+                              <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 space-y-2">
+                                <p className="font-semibold">
+                                  Jadwal target belum dapat dimuat dari database.
+                                </p>
+                                <p className="leading-relaxed">{targetsError}</p>
+                                <button
+                                  type="button"
+                                  onClick={handleRefreshTargets}
+                                  className="font-semibold text-rose-900 underline"
+                                >
+                                  Muat Ulang Jadwal
+                                </button>
+                              </div>
+                            ) : allTargetsSorted.length === 0 ? (
+                              <div className="space-y-2">
+                                <p className="text-sm text-slate-500">
+                                  Belum ada jadwal target muraja'ah yang tercatat
+                                  untuk {santriProfile?.name || binding.santriName}.
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={handleRefreshTargets}
+                                  className="text-xs font-semibold text-emerald-700 underline"
+                                >
+                                  Muat Ulang Jadwal
+                                </button>
+                              </div>
+                            ) : (
+                              <ul className="divide-y divide-slate-100 text-sm max-h-96 overflow-y-auto pr-1">
+                                {scheduleRowsWithHolidays.map((t) => {
+                                  const isTodayTarget = t.date === activeDate;
+                                  const isPastTarget = t.date < activeDate;
+                                  const relPrefix = getShortRelativePrefix(t.date);
+                                  const formattedDate = formatIndonesianDayMonth(t.date);
+                                  return (
+                                    <li
+                                      key={t.date}
+                                      className={`py-2.5 ${
+                                        isPastTarget ? 'opacity-70' : ''
+                                      }`}
+                                    >
+                                      <p className="text-xs text-slate-500 tabular-nums">
+                                        {isTodayTarget ? (
+                                          <>
+                                            <strong className="text-emerald-700">
+                                              Target Laporan Aktif
+                                            </strong>{' '}
+                                            · {formattedDate}
+                                          </>
+                                        ) : isPastTarget ? (
+                                          <>
+                                            <span className="text-slate-400 font-medium">
+                                              Sudah Lewat
+                                            </span>{' '}
+                                            · {formattedDate}
+                                          </>
+                                        ) : relPrefix ? (
+                                          <>
+                                            <span className="text-slate-600 font-medium">
+                                              {relPrefix}
+                                            </span>{' '}
+                                            · {formattedDate}
+                                          </>
+                                        ) : (
+                                          <span className="text-slate-600 font-medium">
+                                            {formattedDate}
+                                          </span>
+                                        )}
+                                      </p>
+                                      <p
+                                        className={`font-semibold mt-0.5 ${
+                                          t.isHoliday
+                                            ? 'text-slate-500'
+                                            : isPastTarget
+                                            ? 'text-slate-700'
+                                            : 'text-slate-900'
+                                        }`}
+                                      >
+                                        {t.targetJuz}
+                                      </p>
+                                      {t.notes && (
+                                        <p className="text-xs text-slate-500 mt-0.5">
+                                          {t.notes}
+                                        </p>
+                                      )}
+                                    </li>
+                                  );
+                                })}
                               </ul>
                             )}
                           </div>
-                        ) : (
-                          <ul className="divide-y divide-slate-100 text-sm">
-                            {upcomingTargets.map((t) => {
-                              const isTodayTarget = t.date === activeDate;
-                              return (
-                                <li key={t.date} className="py-2.5">
-                                  <p className="text-xs text-slate-500 tabular-nums">
-                                    {isTodayTarget ? (
-                                      <strong className="text-emerald-700">
-                                        Target Laporan Aktif
-                                      </strong>
-                                    ) : (
-                                      getRelativeDateLabel(t.date)
-                                    )}{' '}
-                                    · {formatIndonesianDate(t.date, true)}
-                                  </p>
-                                  <p className="font-semibold text-slate-900 mt-0.5">
-                                    {t.targetJuz}
-                                  </p>
-                                  {t.notes && (
-                                    <p className="text-xs text-slate-500 mt-0.5">
-                                      {t.notes}
-                                    </p>
-                                  )}
-                                </li>
-                              );
-                            })}
-                          </ul>
                         )}
                       </section>
                     </div>
@@ -1676,7 +1779,7 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
                     </dd>
                   </div>
                   <div className="py-3 flex justify-between gap-4">
-                    <dt className="text-slate-500">Target Juz Default</dt>
+                    <dt className="text-slate-500">Target Liburan</dt>
                     <dd className="font-semibold text-slate-900">
                       {santriProfile?.defaultTargetJuz || '-'}
                     </dd>

@@ -220,19 +220,46 @@ export function formatIndonesianDate(dateKey: string, short = false): string {
   return short ? `${hari}, ${d} ${bulan}` : `${hari}, ${d} ${bulan} ${y}`;
 }
 
+export function formatIndonesianDayMonth(dateKey: string): string {
+  if (!BLUEPRINT_LIMITS.DATE_REGEX.test(dateKey)) return dateKey;
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  const hari = HARI_ID[dt.getDay()];
+  const bulan = BULAN_ID[m - 1];
+  return `${hari}, ${d} ${bulan}`;
+}
+
+export function isSundayDateKey(dateKey: string): boolean {
+  if (!BLUEPRINT_LIMITS.DATE_REGEX.test(dateKey)) return false;
+  const [y, m, d] = dateKey.split('-').map(Number);
+  return new Date(y, m - 1, d).getDay() === 0;
+}
+
+export function cleanTargetNotes(notes?: string): string {
+  if (!notes) return '';
+  return notes
+    .replace(/\s*\(\s*libur\s+ahad\s*\)\s*/gi, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 export function formatBirthDate(dateKey: string): string {
   if (!BLUEPRINT_LIMITS.DATE_REGEX.test(dateKey)) return dateKey;
   const [y, m, d] = dateKey.split('-').map(Number);
   return `${d} ${BULAN_ID[m - 1]} ${y}`;
 }
 
-export function getRelativeDateLabel(dateKey: string): string {
+export function getShortRelativePrefix(dateKey: string): string | null {
   const today = getTodayDateKey();
   if (dateKey === today) return 'Hari Ini';
   if (dateKey === addDaysToDateKey(today, -1)) return 'Kemarin';
   if (dateKey === addDaysToDateKey(today, 1)) return 'Besok';
   if (dateKey === addDaysToDateKey(today, 2)) return 'Lusa';
-  return formatIndonesianDate(dateKey, true);
+  return null;
+}
+
+export function getRelativeDateLabel(dateKey: string): string {
+  return getShortRelativePrefix(dateKey) || formatIndonesianDate(dateKey, true);
 }
 
 export function getActiveReportingWindow(now: Date = new Date()): {
