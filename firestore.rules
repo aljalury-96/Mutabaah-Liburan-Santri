@@ -1,0 +1,343 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isDateKey(val) {
+      return val is string && val.size() == 10 && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'akunkhairukum@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isUstaz() {
+      return isAdmin() || (
+        isVerifiedUser() &&
+        request.auth.token.email != null &&
+        exists(/databases/$(database)/documents/ustazAccess/$(request.auth.token.email))
+      );
+    }
+
+    function isBoundGuardian(santriId) {
+      return isVerifiedUser() &&
+        isValidId(santriId) &&
+        exists(/databases/$(database)/documents/guardianBindings/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/guardianBindings/$(request.auth.uid)).data.santriId == santriId;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidAdminUser(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'name', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'name', 'createdAt']) &&
+        data.uid == uid &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 150 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUstazAccess(data, emailKey) {
+      return data.keys().hasAll(['email', 'name', 'addedBy', 'createdAt']) &&
+        data.keys().hasOnly(['email', 'name', 'addedBy', 'createdAt']) &&
+        data.email == emailKey &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 150 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+        isValidId(data.addedBy) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSantri(data, santriId) {
+      return data.keys().hasAll([
+          'santriId', 'name', 'birthDate', 'kelas', 'halaqah',
+          'defaultTargetJuz', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'santriId', 'name', 'birthDate', 'kelas', 'halaqah',
+          'defaultTargetJuz', 'gender', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.santriId == santriId &&
+        isValidId(data.santriId) && data.santriId.size() <= 64 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+        isDateKey(data.birthDate) &&
+        data.kelas is string && data.kelas.size() >= 1 && data.kelas.size() <= 50 &&
+        data.halaqah is string && data.halaqah.size() <= 60 &&
+        data.defaultTargetJuz is string && data.defaultTargetJuz.size() <= 80 &&
+        (!('gender' in data) || (data.gender is string && data.gender in ['ikhwan', 'akhwat'])) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBirthDateIndex(data, birthDate) {
+      return data.keys().hasAll(['birthDate', 'santriIds', 'santriLabels', 'updatedAt']) &&
+        data.keys().hasOnly(['birthDate', 'santriIds', 'santriLabels', 'updatedAt']) &&
+        data.birthDate == birthDate &&
+        isDateKey(data.birthDate) &&
+        data.santriIds is list && data.santriIds.size() <= 10 &&
+        (data.santriIds.size() == 0 || (data.santriIds[0] is string && data.santriIds[0].size() <= 64)) &&
+        data.santriLabels is list && data.santriLabels.size() <= 10 &&
+        (data.santriLabels.size() == 0 || (data.santriLabels[0] is string && data.santriLabels[0].size() <= 200)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidGuardianBinding(data, uid) {
+      return data.keys().hasAll(['uid', 'santriId', 'birthDate', 'santriName', 'kelas', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'santriId', 'birthDate', 'santriName', 'kelas', 'updatedAt']) &&
+        data.uid == uid &&
+        data.uid == request.auth.uid &&
+        isValidId(data.santriId) && data.santriId.size() <= 64 &&
+        isDateKey(data.birthDate) &&
+        data.santriName is string && data.santriName.size() >= 2 && data.santriName.size() <= 100 &&
+        data.kelas is string && data.kelas.size() >= 1 && data.kelas.size() <= 50 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMurajaahTarget(data, targetId) {
+      return data.keys().hasAll(['santriId', 'date', 'targetJuz', 'notes', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['santriId', 'date', 'targetJuz', 'notes', 'updatedBy', 'updatedAt']) &&
+        isValidId(data.santriId) && data.santriId.size() <= 64 &&
+        isDateKey(data.date) &&
+        targetId == (data.santriId + '__' + data.date) &&
+        data.targetJuz is string && data.targetJuz.size() >= 1 && data.targetJuz.size() <= 80 &&
+        data.notes is string && data.notes.size() <= 200 &&
+        isValidId(data.updatedBy) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPrayerStatus(val) {
+      return val is string && val in ['berjamaah', 'sendiri', 'uzur', 'belum'];
+    }
+
+    function isValidSholatMap(sholat) {
+      return sholat is map &&
+        sholat.keys().hasAll(['subuh', 'dzuhur', 'ashar', 'maghrib', 'isya']) &&
+        sholat.keys().hasOnly(['subuh', 'dzuhur', 'ashar', 'maghrib', 'isya']) &&
+        isValidPrayerStatus(sholat.subuh) &&
+        isValidPrayerStatus(sholat.dzuhur) &&
+        isValidPrayerStatus(sholat.ashar) &&
+        isValidPrayerStatus(sholat.maghrib) &&
+        isValidPrayerStatus(sholat.isya);
+    }
+
+    function isValidKemandirianMap(k) {
+      return k is map &&
+        k.keys().hasAll([
+          'cuciPakaian', 'sapuPel', 'bantuOrtu',
+          'pijatOrtu', 'rapikanKasur', 'batasHp'
+        ]) &&
+        k.keys().hasOnly([
+          'cuciPakaian', 'sapuPel', 'bantuOrtu',
+          'pijatOrtu', 'rapikanKasur', 'batasHp'
+        ]) &&
+        k.cuciPakaian is bool &&
+        k.sapuPel is bool &&
+        k.bantuOrtu is bool &&
+        k.pijatOrtu is bool &&
+        k.rapikanKasur is bool &&
+        k.batasHp is bool;
+    }
+
+    function isValidMutabaahLog(data, logId) {
+      return data.keys().hasAll([
+          'santriId', 'date', 'santriName', 'sholat', 'murajaahDone',
+          'targetJuzSnapshot', 'kemandirian', 'catatanWali', 'submittedBy',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'santriId', 'date', 'santriName', 'sholat', 'murajaahDone',
+          'murajaahStatus', 'murajaahNote', 'extraMurajaah', 'isAkhwat',
+          'targetJuzSnapshot', 'kemandirian', 'catatanWali', 'submittedBy',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.santriId) && data.santriId.size() <= 64 &&
+        isDateKey(data.date) &&
+        logId == (data.santriId + '__' + data.date) &&
+        data.santriName is string && data.santriName.size() >= 2 && data.santriName.size() <= 100 &&
+        isValidSholatMap(data.sholat) &&
+        data.murajaahDone is bool &&
+        (!('murajaahStatus' in data) || (data.murajaahStatus is string && data.murajaahStatus in ['belum', 'sebagian', 'selesai'])) &&
+        (!('murajaahNote' in data) || (data.murajaahNote is string && data.murajaahNote.size() <= 200)) &&
+        (!('extraMurajaah' in data) || (
+          data.extraMurajaah is list &&
+          data.extraMurajaah.size() <= 10 &&
+          (data.extraMurajaah.size() == 0 || (data.extraMurajaah[0] is string && data.extraMurajaah[0].size() <= 80))
+        )) &&
+        (!('isAkhwat' in data) || data.isAkhwat is bool) &&
+        data.targetJuzSnapshot is string && data.targetJuzSnapshot.size() <= 80 &&
+        isValidKemandirianMap(data.kemandirian) &&
+        data.catatanWali is string && data.catatanWali.size() <= 300 &&
+        isValidId(data.submittedBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(uid) && isValidAdminUser(incoming(), uid) && incoming().createdAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(uid) &&
+        isValidAdminUser(incoming(), uid) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email']);
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    match /ustazAccess/{emailKey} {
+      allow get: if isVerifiedUser() && (request.auth.token.email == emailKey || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        emailKey.size() >= 5 && emailKey.size() <= 150 &&
+        isValidUstazAccess(incoming(), emailKey) &&
+        incoming().addedBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isAdmin() &&
+        isValidUstazAccess(incoming(), emailKey) &&
+        incoming().addedBy == existing().addedBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name']);
+      allow delete: if isAdmin();
+    }
+
+    match /santri/{santriId} {
+      allow get: if isValidId(santriId) && (isUstaz() || isBoundGuardian(santriId));
+      allow list: if isUstaz();
+      allow create: if isUstaz() &&
+        isValidId(santriId) &&
+        isValidSantri(incoming(), santriId) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isUstaz() &&
+        isValidId(santriId) &&
+        isValidSantri(incoming(), santriId) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'birthDate', 'kelas', 'halaqah', 'defaultTargetJuz', 'gender', 'updatedAt'
+        ]);
+      allow delete: if isUstaz() && isValidId(santriId);
+    }
+
+    match /birthDateIndex/{birthDate} {
+      allow get: if isVerifiedUser() && isDateKey(birthDate);
+      allow list: if false;
+      allow create: if isUstaz() &&
+        isDateKey(birthDate) &&
+        isValidBirthDateIndex(incoming(), birthDate) &&
+        incoming().updatedAt == request.time;
+      allow update: if isUstaz() &&
+        isDateKey(birthDate) &&
+        isValidBirthDateIndex(incoming(), birthDate) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'santriIds', 'santriLabels', 'updatedAt'
+        ]);
+      allow delete: if isUstaz() && isDateKey(birthDate);
+    }
+
+    match /guardianBindings/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isUstaz());
+      allow list: if isUstaz();
+      allow create: if isVerifiedUser() &&
+        isValidId(uid) &&
+        uid == request.auth.uid &&
+        isValidGuardianBinding(incoming(), uid) &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/birthDateIndex/$(incoming().birthDate)) &&
+        (incoming().santriId in get(/databases/$(database)/documents/birthDateIndex/$(incoming().birthDate)).data.santriIds);
+      allow update: if isVerifiedUser() &&
+        isValidId(uid) &&
+        uid == request.auth.uid &&
+        isValidGuardianBinding(incoming(), uid) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'santriId', 'birthDate', 'santriName', 'kelas', 'updatedAt'
+        ]) &&
+        exists(/databases/$(database)/documents/birthDateIndex/$(incoming().birthDate)) &&
+        (incoming().santriId in get(/databases/$(database)/documents/birthDateIndex/$(incoming().birthDate)).data.santriIds);
+      allow delete: if isVerifiedUser() && isValidId(uid) && (request.auth.uid == uid || isUstaz());
+    }
+
+    match /murajaahTargets/{targetId} {
+      allow get: if isValidId(targetId) && (isUstaz() || (resource != null && isBoundGuardian(existing().santriId)));
+      allow list: if isUstaz() || isBoundGuardian(resource.data.santriId);
+      allow create: if isUstaz() &&
+        isValidId(targetId) &&
+        isValidMurajaahTarget(incoming(), targetId) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/santri/$(incoming().santriId));
+      allow update: if isUstaz() &&
+        isValidId(targetId) &&
+        isValidMurajaahTarget(incoming(), targetId) &&
+        incoming().santriId == existing().santriId &&
+        incoming().date == existing().date &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'targetJuz', 'notes', 'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if isUstaz() && isValidId(targetId);
+    }
+
+    match /mutabaahLogs/{logId} {
+      allow get: if isValidId(logId) && (isUstaz() || (resource != null && isBoundGuardian(existing().santriId)));
+      allow list: if isUstaz() || isBoundGuardian(resource.data.santriId);
+      allow create: if isVerifiedUser() &&
+        isValidId(logId) &&
+        isValidMutabaahLog(incoming(), logId) &&
+        (isUstaz() || isBoundGuardian(incoming().santriId)) &&
+        incoming().submittedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/santri/$(incoming().santriId));
+      allow update: if isVerifiedUser() &&
+        isValidId(logId) &&
+        isValidMutabaahLog(incoming(), logId) &&
+        (isUstaz() || isBoundGuardian(existing().santriId)) &&
+        incoming().santriId == existing().santriId &&
+        incoming().date == existing().date &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().submittedBy == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'santriName', 'sholat', 'murajaahDone', 'murajaahStatus', 'murajaahNote',
+          'extraMurajaah', 'isAkhwat', 'targetJuzSnapshot',
+          'kemandirian', 'catatanWali', 'submittedBy', 'updatedAt'
+        ]);
+      allow delete: if isUstaz() && isValidId(logId);
+    }
+  }
+}

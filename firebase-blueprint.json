@@ -1,0 +1,338 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized Ustaz or Administrator account mapped by UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "name", "createdAt"]
+    },
+    "UstazAccess": {
+      "title": "UstazAccess",
+      "description": "Email allowlist document granting Ustaz database access.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "addedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "name", "addedBy", "createdAt"]
+    },
+    "Santri": {
+      "title": "Santri",
+      "description": "Master student record managed by Ustaz in Pesantren Khairukum Bekasi.",
+      "type": "object",
+      "properties": {
+        "santriId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "birthDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "kelas": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "halaqah": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "defaultTargetJuz": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["ikhwan", "akhwat"],
+          "description": "Santri gender used to score uzur prayer status (akhwat 25%, ikhwan 0%)."
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "santriId",
+        "name",
+        "birthDate",
+        "kelas",
+        "halaqah",
+        "defaultTargetJuz",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BirthDateIndex": {
+      "title": "BirthDateIndex",
+      "description": "Exact birth-date lookup index containing bounded matching santri IDs and labels.",
+      "type": "object",
+      "properties": {
+        "birthDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "santriIds": {
+          "type": "array",
+          "description": "Bounded list of up to 10 santri IDs sharing this birth date."
+        },
+        "santriLabels": {
+          "type": "array",
+          "description": "Bounded list of up to 10 encoded display labels (santriId::name::kelas)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["birthDate", "santriIds", "santriLabels", "updatedAt"]
+    },
+    "GuardianBinding": {
+      "title": "GuardianBinding",
+      "description": "Persisted child verification binding for a Wali Santri Google account.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "santriId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "birthDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "santriName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "kelas": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "santriId", "birthDate", "santriName", "kelas", "updatedAt"]
+    },
+    "MurajaahTarget": {
+      "title": "MurajaahTarget",
+      "description": "Daily murajaah Juz target assigned by Ustaz for a specific santri and date.",
+      "type": "object",
+      "properties": {
+        "santriId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "targetJuz": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["santriId", "date", "targetJuz", "notes", "updatedBy", "updatedAt"]
+    },
+    "MutabaahLog": {
+      "title": "MutabaahLog",
+      "description": "Daily Mutabaah checklist recorded by Wali Santri.",
+      "type": "object",
+      "properties": {
+        "santriId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "santriName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "sholat": {
+          "type": "object",
+          "description": "Five daily prayers status map (subuh, dzuhur, ashar, maghrib, isya)."
+        },
+        "murajaahDone": {
+          "type": "boolean"
+        },
+        "murajaahStatus": {
+          "type": "string",
+          "enum": ["belum", "sebagian", "selesai"],
+          "description": "Completion state of daily murajaah target (selesai=100%, sebagian=50%, belum=0%)."
+        },
+        "murajaahNote": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Optional note for partial completion or murajaah details."
+        },
+        "extraMurajaah": {
+          "type": "array",
+          "description": "Bounded list of up to 10 extra murajaah juz/surah targets completed (+100% each)."
+        },
+        "isAkhwat": {
+          "type": "boolean",
+          "description": "Snapshot indicating whether uzur counts as 25% (akhwat) or 0% (ikhwan)."
+        },
+        "targetJuzSnapshot": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "kemandirian": {
+          "type": "object",
+          "description": "Six independence checklist booleans."
+        },
+        "catatanWali": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "submittedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "santriId",
+        "date",
+        "santriName",
+        "sholat",
+        "murajaahDone",
+        "targetJuzSnapshot",
+        "kemandirian",
+        "catatanWali",
+        "submittedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized admin/ustaz UIDs."
+    },
+    "/ustazAccess/{email}": {
+      "schema": { "$ref": "#/entities/UstazAccess" },
+      "description": "Email allowlist for additional Ustaz accounts."
+    },
+    "/santri/{santriId}": {
+      "schema": { "$ref": "#/entities/Santri" },
+      "description": "Master student database managed by Ustaz."
+    },
+    "/birthDateIndex/{birthDate}": {
+      "schema": { "$ref": "#/entities/BirthDateIndex" },
+      "description": "Exact birth-date lookup index for Wali Santri verification."
+    },
+    "/guardianBindings/{uid}": {
+      "schema": { "$ref": "#/entities/GuardianBinding" },
+      "description": "Saved child selection per Wali Santri user."
+    },
+    "/murajaahTargets/{targetId}": {
+      "schema": { "$ref": "#/entities/MurajaahTarget" },
+      "description": "Daily murajaah Juz targets keyed by santriId__date."
+    },
+    "/mutabaahLogs/{logId}": {
+      "schema": { "$ref": "#/entities/MutabaahLog" },
+      "description": "Daily mutabaah checklists keyed by santriId__date."
+    }
+  }
+}

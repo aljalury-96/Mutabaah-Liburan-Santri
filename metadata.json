@@ -1,0 +1,8 @@
+{
+  "name": "Mutaba'ah Liburan Santri Pesantren Khairukum Bekasi",
+  "description": "Portal Mutaba'ah Liburan Santri dan Database Ustaz Pesantren Khairukum Bekasi untuk pemantauan salat lima waktu, target muraja'ah harian, dan kemandirian santri.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
