@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  getDocsFromServer,
   limit,
   onSnapshot,
   query,
@@ -156,24 +157,110 @@ export async function loadSantriProfile(santriId: string): Promise<SantriProfile
   }
 }
 
-function normalizeMurajaahTarget(raw: Record<string, unknown>, docId: string): MurajaahTarget {
-  const rawSantriId = typeof raw.santriId === 'string' ? raw.santriId.trim() : '';
-  let rawDate = typeof raw.date === 'string' ? raw.date.trim() : '';
-  if (!rawDate && docId.includes('__')) {
-    const parts = docId.split('__');
-    rawDate = parts[parts.length - 1].trim();
+function normalizeDateToKey(rawVal: unknown): string {
+  if (typeof rawVal === 'string') {
+    const trimmed = rawVal.trim();
+    if (!trimmed) return '';
+    // Standard YYYY-MM-DD or ISO datetime starting with YYYY-MM-DD
+    const isoMatch = trimmed.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (isoMatch) {
+      return `${isoMatch[1]}-${isoMatch[2].padStart(2, '0')}-${isoMatch[3].padStart(2, '0')}`;
+    }
+    // DD/MM/YYYY or DD-MM-YYYY
+    const dmyMatch = trimmed.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+    if (dmyMatch) {
+      return `${dmyMatch[3]}-${dmyMatch[2].padStart(2, '0')}-${dmyMatch[1].padStart(2, '0')}`;
+    }
+    const parsed = new Date(trimmed);
+    if (!Number.isNaN(parsed.getTime())) {
+      const y = parsed.getFullYear();
+      const m = String(parsed.getMonth() + 1).padStart(2, '0');
+      const d = String(parsed.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+    return '';
   }
+  if (typeof rawVal === 'object' && rawVal !== null) {
+    const maybe = rawVal as { toDate?: () => Date; seconds?: number };
+    let dt: Date | null = null;
+    if (typeof maybe.toDate === 'function') {
+      dt = maybe.toDate();
+    } else if (typeof maybe.seconds === 'number') {
+      dt = new Date(maybe.seconds * 1000);
+    }
+    if (dt && !Number.isNaN(dt.getTime())) {
+      const y = dt.getFullYear();
+      const m = String(dt.getMonth() + 1).padStart(2, '0');
+      const d = String(dt.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+  }
+  return '';
+}
+
+function normalizeMurajaahTarget(raw: Record<string, unknown>, docId: string): MurajaahTarget {
+  const rawSantriId =
+    typeof raw.santriId === 'string'
+      ? raw.santriId.trim()
+      : typeof raw.santri_id === 'string'
+      ? raw.santri_id.trim()
+      : '';
+  let normalizedDate = normalizeDateToKey(raw.date ?? raw.tanggal);
+  if (!normalizedDate && docId.includes('__')) {
+    const parts = docId.split('__');
+    normalizedDate = normalizeDateToKey(parts[parts.length - 1]);
+  }
+  const targetJuz =
+    typeof raw.targetJuz === 'string'
+      ? raw.targetJuz.trim()
+      : typeof raw.target === 'string'
+      ? raw.target.trim()
+      : typeof raw.targetMurajaah === 'string'
+      ? raw.targetMurajaah.trim()
+      : '';
+  const notes =
+    typeof raw.notes === 'string'
+      ? raw.notes.trim()
+      : typeof raw.catatan === 'string'
+      ? raw.catatan.trim()
+      : typeof raw.arahan === 'string'
+      ? raw.arahan.trim()
+      : '';
+
   return {
     santriId: rawSantriId || (docId.includes('__') ? docId.split('__')[0] : ''),
-    date: rawDate,
-    targetJuz: typeof raw.targetJuz === 'string' ? raw.targetJuz.trim() : '',
-    notes: typeof raw.notes === 'string' ? raw.notes.trim() : '',
+    date: normalizedDate,
+    targetJuz,
+    notes,
     updatedBy: typeof raw.updatedBy === 'string' ? raw.updatedBy : '',
     updatedAt: raw.updatedAt,
   };
 }
 
-export async function loadSantriTargets(santriId: string): Promise<MurajaahTarget[]> {
+function formatTargetErrorMessage(error: unknown): string {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code: unknown }).code)
+      : '';
+  if (code === 'permission-denied') {
+    return 'Izin membaca jadwal ditolak (permission-denied). Pastikan akun sudah terhubung dengan data ananda yang sesuai.';
+  }
+  if (code === 'failed-precondition') {
+    return 'Query jadwal memerlukan penyesuaian indeks database (failed-precondition).';
+  }
+  if (code === 'unavailable') {
+    return 'Koneksi ke database sedang terganggu (unavailable).';
+  }
+  if (error instanceof Error && error.message) {
+    return code ? `${error.message} (${code})` : error.message;
+  }
+  return 'Gagal memuat jadwal target muraja\'ah.';
+}
+
+export async function loadSantriTargets(
+  santriId: string,
+  fromServer = false
+): Promise<MurajaahTarget[]> {
   const path = 'murajaahTargets';
   try {
     const q = query(
@@ -181,7 +268,7 @@ export async function loadSantriTargets(santriId: string): Promise<MurajaahTarge
       where('santriId', '==', santriId),
       limit(365)
     );
-    const snap = await getDocs(q);
+    const snap = fromServer ? await getDocsFromServer(q) : await getDocs(q);
     return snap.docs
       .map((d) => normalizeMurajaahTarget(d.data() as Record<string, unknown>, d.id))
       .filter((t) => t.date.length > 0)
@@ -212,9 +299,7 @@ export function subscribeSantriTargets(
     },
     (error) => {
       console.error('Failed subscribing murajaahTargets:', error);
-      const msg =
-        error instanceof Error ? error.message : 'Gagal memuat jadwal target muraja\'ah.';
-      onError(msg);
+      onError(formatTargetErrorMessage(error));
     }
   );
 }

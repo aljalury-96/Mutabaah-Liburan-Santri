@@ -122,6 +122,7 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
   // Active child data
   const [santriProfile, setSantriProfile] = useState<SantriProfile | null>(null);
   const [targets, setTargets] = useState<MurajaahTarget[]>([]);
+  const [targetsLoading, setTargetsLoading] = useState(false);
   const [targetsError, setTargetsError] = useState<string | null>(null);
   const [targetsRefreshing, setTargetsRefreshing] = useState(false);
   const [logs, setLogs] = useState<MutabaahLog[]>([]);
@@ -226,17 +227,21 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
     if (!user || !binding?.santriId) {
       setTargets([]);
       setTargetsError(null);
+      setTargetsLoading(false);
       return;
     }
+    setTargetsLoading(true);
     setTargetsError(null);
     const unsubscribe = subscribeSantriTargets(
       binding.santriId,
       (list) => {
         setTargets(list);
         setTargetsError(null);
+        setTargetsLoading(false);
       },
       (errMsg) => {
         setTargetsError(errMsg);
+        setTargetsLoading(false);
       }
     );
     return () => {
@@ -249,15 +254,22 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
     setTargetsRefreshing(true);
     setTargetsError(null);
     try {
-      const list = await loadSantriTargets(binding.santriId);
+      const list = await loadSantriTargets(binding.santriId, true);
       setTargets(list);
     } catch (err) {
       console.error('Manual target refresh failed:', err);
-      setTargetsError(
+      const rawMsg =
         err instanceof Error
           ? err.message
-          : 'Gagal memuat jadwal target muraja\'ah.'
-      );
+          : 'Gagal memuat jadwal target muraja\'ah.';
+      let friendlyMsg = rawMsg;
+      try {
+        const parsed = JSON.parse(rawMsg) as { error?: string };
+        if (parsed?.error) friendlyMsg = parsed.error;
+      } catch {
+        // Keep rawMsg
+      }
+      setTargetsError(friendlyMsg);
     } finally {
       setTargetsRefreshing(false);
     }
@@ -289,6 +301,14 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
         .filter((t) => t.date >= activeDate)
         .sort((a, b) => a.date.localeCompare(b.date))
         .slice(0, 14),
+    [targets, activeDate]
+  );
+  const recentPastTargets = useMemo(
+    () =>
+      targets
+        .filter((t) => t.date < activeDate)
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .slice(0, 3),
     [targets, activeDate]
   );
 
@@ -1271,7 +1291,11 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
                           </h3>
                           <div className="flex items-center gap-2 shrink-0">
                             <span className="text-xs text-slate-500 tabular-nums">
-                              {upcomingTargets.length} jadwal
+                              {targetsLoading
+                                ? 'Memuat...'
+                                : targetsError
+                                ? 'Gagal memuat'
+                                : `${upcomingTargets.length} jadwal`}
                             </span>
                             <button
                               type="button"
@@ -1289,12 +1313,16 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
                           </div>
                         </div>
 
-                        {targetsError ? (
+                        {targetsLoading ? (
+                          <p className="text-sm text-slate-500">
+                            Memuat jadwal target muraja'ah dari database...
+                          </p>
+                        ) : targetsError ? (
                           <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 space-y-2">
-                            <p>
-                              Jadwal target belum dapat dimuat dari database. Pastikan
-                              koneksi lancar lalu tekan muat ulang.
+                            <p className="font-semibold">
+                              Jadwal target belum dapat dimuat dari database.
                             </p>
+                            <p className="leading-relaxed">{targetsError}</p>
                             <button
                               type="button"
                               onClick={handleRefreshTargets}
@@ -1304,14 +1332,32 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
                             </button>
                           </div>
                         ) : upcomingTargets.length === 0 ? (
-                          <p className="text-sm text-slate-500">
-                            {targets.length > 0
-                              ? `Belum ada jadwal baru mulai ${formatIndonesianDate(
-                                  activeDate,
-                                  true
-                                )}. (${targets.length} jadwal sebelumnya sudah lewat.)`
-                              : "Ustadz belum menambahkan jadwal target muraja'ah khusus untuk hari-hari mendatang."}
-                          </p>
+                          <div className="space-y-3">
+                            <p className="text-sm text-slate-500">
+                              {recentPastTargets.length > 0
+                                ? `Belum ada jadwal baru mulai ${formatIndonesianDate(
+                                    activeDate,
+                                    true
+                                  )}. Berikut jadwal sebelumnya yang tercatat:`
+                                : `Belum ada jadwal target muraja'ah yang tercatat untuk ${
+                                    santriProfile?.name || binding.santriName
+                                  }.`}
+                            </p>
+                            {recentPastTargets.length > 0 && (
+                              <ul className="divide-y divide-slate-100 text-sm border-t border-slate-100 pt-1">
+                                {recentPastTargets.map((t) => (
+                                  <li key={t.date} className="py-2 opacity-80">
+                                    <p className="text-xs text-slate-500 tabular-nums">
+                                      {formatIndonesianDate(t.date, true)} (lewat)
+                                    </p>
+                                    <p className="font-semibold text-slate-700 mt-0.5">
+                                      {t.targetJuz}
+                                    </p>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </div>
                         ) : (
                           <ul className="divide-y divide-slate-100 text-sm">
                             {upcomingTargets.map((t) => {
