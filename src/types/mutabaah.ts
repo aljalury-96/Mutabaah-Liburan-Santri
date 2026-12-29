@@ -93,12 +93,12 @@ export interface UstazAccessRecord {
   createdAt?: unknown;
 }
 
-export const PRAYER_ITEMS: { key: PrayerKey; label: string; short: string; timeHint: string }[] = [
-  { key: 'subuh', label: 'Salat Subuh', short: 'S', timeHint: 'Fajar' },
-  { key: 'dzuhur', label: 'Salat Zuhur', short: 'Z', timeHint: 'Siang' },
-  { key: 'ashar', label: 'Salat Asar', short: 'A', timeHint: 'Sore' },
-  { key: 'maghrib', label: 'Salat Magrib', short: 'M', timeHint: 'Senja' },
-  { key: 'isya', label: 'Salat Isya', short: 'I', timeHint: 'Malam' },
+export const PRAYER_ITEMS: { key: PrayerKey; label: string; short: string }[] = [
+  { key: 'subuh', label: 'Shalat Subuh', short: 'S' },
+  { key: 'dzuhur', label: 'Shalat Zuhur', short: 'Z' },
+  { key: 'ashar', label: 'Shalat Asar', short: 'A' },
+  { key: 'maghrib', label: 'Shalat Magrib', short: 'M' },
+  { key: 'isya', label: 'Shalat Isya', short: 'I' },
 ];
 
 export const PRAYER_STATUS_OPTIONS: { value: Exclude<PrayerStatus, 'belum'>; label: string }[] = [

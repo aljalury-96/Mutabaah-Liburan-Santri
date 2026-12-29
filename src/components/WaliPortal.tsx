@@ -739,7 +739,7 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
                   <div>
                     <p className="font-semibold text-slate-900">1. Shalat</p>
                     <p className="mt-1 text-xs text-slate-500">
-                      Pencatatan salat lima waktu berjamaah, sendiri, atau uzur.
+                      Pencatatan shalat lima waktu berjamaah, sendiri, atau uzur.
                     </p>
                   </div>
                   <div>
@@ -957,7 +957,7 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div>
                       <p className="text-xs font-medium text-emerald-700">
-                        Hari Laporan Aktif · Pengisian Per Hari
+                        Hari Laporan Aktif
                       </p>
                       <h2 className="mt-0.5 text-lg sm:text-xl font-bold text-slate-900">
                         {formatIndonesianDate(activeDate)}
@@ -966,54 +966,33 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
                         <Lock className="w-3.5 h-3.5 shrink-0" />
                         <span>
                           Pengisian 1 kali per hari (05:30 – 23:00, tidak dapat
-                          dirapel) · waktu perangkat: {reportingWindow.timeText}
+                          dirapel)
                         </span>
                       </p>
                     </div>
                   </div>
 
-                  {hasSubmittedToday ? (
-                    <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs sm:text-sm text-emerald-900 leading-relaxed flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <span className="flex items-start gap-2.5">
-                        <Check className="w-4 h-4 shrink-0 mt-0.5 text-emerald-700" />
-                        <span>
-                          Laporan{' '}
-                          <strong>{formatIndonesianDate(activeDate, true)}</strong>{' '}
-                          sudah dikirim. Setiap hari hanya dapat mengirim laporan
-                          satu kali dan tidak dapat dirapel.
-                        </span>
+                  {!hasSubmittedToday && isReportingClosed && (
+                    <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-xs sm:text-sm text-amber-900 leading-relaxed flex items-start gap-2.5">
+                      <Lock className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+                      <span>
+                        {reportingWindow.isPastCutoff ? (
+                          <>
+                            Pengisian laporan{' '}
+                            <strong>{formatIndonesianDate(activeDate, true)}</strong>{' '}
+                            telah ditutup pukul <strong>23:00</strong>. Formulir
+                            tidak dapat mengirim laporan dan akan dibuka kembali
+                            besok pukul <strong>05:30</strong>.
+                          </>
+                        ) : (
+                          <>
+                            Pengisian laporan belum dibuka. Formulir laporan{' '}
+                            <strong>{formatIndonesianDate(activeDate, true)}</strong>{' '}
+                            akan dibuka kembali pukul <strong>05:30</strong>.
+                          </>
+                        )}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('riwayat')}
-                        className="text-xs font-semibold text-emerald-800 underline whitespace-nowrap shrink-0 self-start sm:self-center"
-                      >
-                        Lihat Riwayat
-                      </button>
                     </div>
-                  ) : (
-                    isReportingClosed && (
-                      <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-xs sm:text-sm text-amber-900 leading-relaxed flex items-start gap-2.5">
-                        <Lock className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
-                        <span>
-                          {reportingWindow.isPastCutoff ? (
-                            <>
-                              Pengisian laporan{' '}
-                              <strong>{formatIndonesianDate(activeDate, true)}</strong>{' '}
-                              telah ditutup pukul <strong>23:00</strong>. Formulir
-                              tidak dapat mengirim laporan dan akan dibuka kembali
-                              besok pukul <strong>05:30</strong>.
-                            </>
-                          ) : (
-                            <>
-                              Pengisian laporan belum dibuka. Formulir laporan{' '}
-                              <strong>{formatIndonesianDate(activeDate, true)}</strong>{' '}
-                              akan dibuka kembali pukul <strong>05:30</strong>.
-                            </>
-                          )}
-                        </span>
-                      </div>
-                    )
                   )}
 
                   {/* Live Score Summary Strip */}
@@ -1087,9 +1066,6 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
                                 <div className="flex items-baseline justify-between sm:block">
                                   <p className="text-sm sm:text-base font-semibold text-slate-900">
                                     {item.label}
-                                  </p>
-                                  <p className="text-xs text-slate-500">
-                                    Waktu {item.timeHint}
                                   </p>
                                 </div>
 
