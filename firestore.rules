@@ -331,10 +331,9 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         exists(/databases/$(database)/documents/santri/$(incoming().santriId));
-      allow update: if isVerifiedUser() &&
+      allow update: if isUstaz() &&
         isValidId(logId) &&
         isValidMutabaahLog(incoming(), logId) &&
-        (isUstaz() || isBoundGuardian(existing().santriId)) &&
         incoming().santriId == existing().santriId &&
         incoming().date == existing().date &&
         incoming().createdAt == existing().createdAt &&

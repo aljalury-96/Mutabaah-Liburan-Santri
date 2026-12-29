@@ -173,7 +173,10 @@ export const BLUEPRINT_LIMITS = {
   EMAIL_MAX: 150,
 };
 
+export const REPORTING_OPEN_HOUR = 5;
+export const REPORTING_OPEN_MINUTE = 30;
 export const REPORTING_CUTOFF_HOUR = 23;
+export const REPORTING_CUTOFF_MINUTE = 0;
 
 export function sanitizeStr(val: string, maxLen: number): string {
   return val.trim().slice(0, maxLen);
@@ -266,6 +269,8 @@ export function getActiveReportingWindow(now: Date = new Date()): {
   activeDate: string;
   calendarToday: string;
   isPastCutoff: boolean;
+  isBeforeOpen: boolean;
+  isClosed: boolean;
   closedDate: string | null;
   timeText: string;
 } {
@@ -273,14 +278,20 @@ export function getActiveReportingWindow(now: Date = new Date()): {
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   const calendarToday = `${y}-${m}-${d}`;
-  const isPastCutoff = now.getHours() >= REPORTING_CUTOFF_HOUR;
-  const activeDate = isPastCutoff ? addDaysToDateKey(calendarToday, 1) : calendarToday;
+  const totalMinutes = now.getHours() * 60 + now.getMinutes();
+  const openMinutes = REPORTING_OPEN_HOUR * 60 + REPORTING_OPEN_MINUTE;
+  const cutoffMinutes = REPORTING_CUTOFF_HOUR * 60 + REPORTING_CUTOFF_MINUTE;
+  const isBeforeOpen = totalMinutes < openMinutes;
+  const isPastCutoff = totalMinutes >= cutoffMinutes;
+  const isClosed = isBeforeOpen || isPastCutoff;
   const hh = String(now.getHours()).padStart(2, '0');
   const mm = String(now.getMinutes()).padStart(2, '0');
   return {
-    activeDate,
+    activeDate: calendarToday,
     calendarToday,
     isPastCutoff,
+    isBeforeOpen,
+    isClosed,
     closedDate: isPastCutoff ? calendarToday : null,
     timeText: `${hh}:${mm}`,
   };

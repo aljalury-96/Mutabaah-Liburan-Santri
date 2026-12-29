@@ -88,7 +88,7 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
   const [binding, setBinding] = useState<GuardianBinding | null>(null);
   const [isChangingChild, setIsChangingChild] = useState(false);
 
-  // Active per-day reporting window (23:00 cutoff)
+  // Active per-day reporting window (open 05:30 - 23:00)
   const [reportingWindow, setReportingWindow] = useState(() =>
     getActiveReportingWindow()
   );
@@ -100,17 +100,20 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
         if (
           prev.activeDate !== next.activeDate ||
           prev.isPastCutoff !== next.isPastCutoff ||
+          prev.isBeforeOpen !== next.isBeforeOpen ||
+          prev.isClosed !== next.isClosed ||
           prev.timeText !== next.timeText
         ) {
           return next;
         }
         return prev;
       });
-    }, 30000);
+    }, 15000);
     return () => window.clearInterval(interval);
   }, []);
 
   const activeDate = reportingWindow.activeDate;
+  const isReportingClosed = reportingWindow.isClosed;
 
   // Lookup state
   const [birthDateInput, setBirthDateInput] = useState('');
@@ -143,7 +146,6 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
   });
   const [catatanWali, setCatatanWali] = useState('');
   const [savingLog, setSavingLog] = useState(false);
-  const [isEditingSavedLog, setIsEditingSavedLog] = useState(false);
   const [expandedHistoryDates, setExpandedHistoryDates] = useState<
     Record<string, boolean>
   >({});
@@ -299,6 +301,8 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
   const tomorrowKey = addDaysToDateKey(activeDate, 1);
   const tomorrowTarget = targetsByDate.get(tomorrowKey);
   const existingLog = logsByDate.get(activeDate);
+  const hasSubmittedToday = Boolean(existingLog);
+  const isFormLocked = isReportingClosed || hasSubmittedToday;
   const allTargetsSorted = useMemo(() => {
     const byDate = new Map<string, MurajaahTarget>();
     for (const t of targets) {
@@ -381,10 +385,9 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
     setCatatanWali('');
   }
 
-  // Keep Lapor form neutral when switching day or child; load saved values only when explicitly editing from Riwayat
+  // Keep Lapor form neutral when switching day or child
   useEffect(() => {
     setSaveFeedback(null);
-    setIsEditingSavedLog(false);
     resetFormToNeutral();
   }, [activeDate, santriProfile?.santriId]);
 
@@ -480,13 +483,31 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
   async function handleSaveMutabaah() {
     if (!user || !binding) return;
 
-    // Enforce strict 23:00 daily cutoff before saving
+    // Enforce strict 05:30 - 23:00 reporting window before saving
     const latestWindow = getActiveReportingWindow();
+    if (latestWindow.isClosed) {
+      setReportingWindow(latestWindow);
+      setSaveFeedback({
+        type: 'error',
+        text: latestWindow.isPastCutoff
+          ? 'Pengiriman laporan sudah ditutup pukul 23:00. Formulir akan dibuka kembali besok pukul 05:30.'
+          : 'Pengiriman laporan belum dibuka. Formulir hari ini akan dibuka kembali pukul 05:30.',
+      });
+      return;
+    }
     if (latestWindow.activeDate !== activeDate) {
       setReportingWindow(latestWindow);
       setSaveFeedback({
         type: 'error',
-        text: `Batas waktu laporan ${formatIndonesianDate(activeDate, true)} (pukul 23:00) sudah lewat. Formulir telah beralih ke laporan ${formatIndonesianDate(latestWindow.activeDate, true)}.`,
+        text: `Tanggal laporan telah berganti ke ${formatIndonesianDate(latestWindow.activeDate, true)}. Silakan periksa kembali sebelum menyimpan.`,
+      });
+      return;
+    }
+
+    if (hasSubmittedToday) {
+      setSaveFeedback({
+        type: 'error',
+        text: 'Laporan hari ini sudah dikirim. Pengiriman hanya dapat dilakukan satu kali per hari dan tidak dapat dirapel.',
       });
       return;
     }
@@ -528,7 +549,7 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
         kemandirian,
         catatanWali,
         submittedBy: user.uid,
-        isUpdate: Boolean(existingLog),
+        isUpdate: false,
       });
 
       setLogs((prev) => {
@@ -536,21 +557,31 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
         return [saved, ...filtered].sort((a, b) => b.date.localeCompare(a.date));
       });
 
-      setIsEditingSavedLog(false);
       resetFormToNeutral();
 
       setSaveFeedback({
         type: 'success',
-        text: `Laporan ${formatIndonesianDate(activeDate, true)} berhasil disimpan ke riwayat.`,
+        text: `Laporan ${formatIndonesianDate(activeDate, true)} berhasil dikirim dan tersimpan di riwayat.`,
       });
     } catch (err) {
-      setSaveFeedback({
-        type: 'error',
-        text:
-          err instanceof Error
-            ? err.message
-            : 'Gagal menyimpan laporan. Silakan coba kembali.',
-      });
+      const rawMessage = err instanceof Error ? err.message : '';
+      if (rawMessage.toLowerCase().includes('permission')) {
+        try {
+          const latestLogs = await loadSantriLogs(binding.santriId);
+          setLogs(latestLogs);
+        } catch {
+          // Ignore secondary refresh error
+        }
+        setSaveFeedback({
+          type: 'error',
+          text: 'Laporan hari ini sudah dikirim sebelumnya. Pengiriman hanya dapat dilakukan satu kali per hari.',
+        });
+      } else {
+        setSaveFeedback({
+          type: 'error',
+          text: rawMessage || 'Gagal menyimpan laporan. Silakan coba kembali.',
+        });
+      }
     } finally {
       setSavingLog(false);
     }
@@ -934,23 +965,55 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
                       <p className="mt-1 text-xs text-slate-500 flex items-center gap-1.5 tabular-nums">
                         <Lock className="w-3.5 h-3.5 shrink-0" />
                         <span>
-                          Laporan tanggal ini hanya dapat diisi sampai pukul 23:00
-                          (waktu perangkat: {reportingWindow.timeText}).
+                          Pengisian 1 kali per hari (05:30 – 23:00, tidak dapat
+                          dirapel) · waktu perangkat: {reportingWindow.timeText}
                         </span>
                       </p>
                     </div>
                   </div>
 
-                  {reportingWindow.isPastCutoff && reportingWindow.closedDate && (
-                    <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-xs sm:text-sm text-amber-900 leading-relaxed">
-                      Pengisian laporan{' '}
-                      <strong>
-                        {formatIndonesianDate(reportingWindow.closedDate, true)}
-                      </strong>{' '}
-                      telah ditutup pukul 23:00. Sekarang laporan dibuka untuk hari
-                      berikutnya:{' '}
-                      <strong>{formatIndonesianDate(activeDate, true)}</strong>.
+                  {hasSubmittedToday ? (
+                    <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs sm:text-sm text-emerald-900 leading-relaxed flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <span className="flex items-start gap-2.5">
+                        <Check className="w-4 h-4 shrink-0 mt-0.5 text-emerald-700" />
+                        <span>
+                          Laporan{' '}
+                          <strong>{formatIndonesianDate(activeDate, true)}</strong>{' '}
+                          sudah dikirim. Setiap hari hanya dapat mengirim laporan
+                          satu kali dan tidak dapat dirapel.
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('riwayat')}
+                        className="text-xs font-semibold text-emerald-800 underline whitespace-nowrap shrink-0 self-start sm:self-center"
+                      >
+                        Lihat Riwayat
+                      </button>
                     </div>
+                  ) : (
+                    isReportingClosed && (
+                      <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-xs sm:text-sm text-amber-900 leading-relaxed flex items-start gap-2.5">
+                        <Lock className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+                        <span>
+                          {reportingWindow.isPastCutoff ? (
+                            <>
+                              Pengisian laporan{' '}
+                              <strong>{formatIndonesianDate(activeDate, true)}</strong>{' '}
+                              telah ditutup pukul <strong>23:00</strong>. Formulir
+                              tidak dapat mengirim laporan dan akan dibuka kembali
+                              besok pukul <strong>05:30</strong>.
+                            </>
+                          ) : (
+                            <>
+                              Pengisian laporan belum dibuka. Formulir laporan{' '}
+                              <strong>{formatIndonesianDate(activeDate, true)}</strong>{' '}
+                              akan dibuka kembali pukul <strong>05:30</strong>.
+                            </>
+                          )}
+                        </span>
+                      </div>
+                    )
                   )}
 
                   {/* Live Score Summary Strip */}
@@ -990,7 +1053,12 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
                 ) : (
                   <div className="grid lg:grid-cols-12 gap-6 items-start">
                     {/* Left Column: 1. Shalat + 2. Muraja'ah Harian */}
-                    <div className="lg:col-span-7 space-y-6">
+                    <fieldset
+                      disabled={isFormLocked}
+                      className={`lg:col-span-7 min-w-0 space-y-6 ${
+                        isFormLocked ? 'opacity-65' : ''
+                      }`}
+                    >
                       {/* 1. Shalat */}
                       <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6">
                         <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-100">
@@ -1238,10 +1306,14 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
                           </div>
                         </div>
                       </section>
-                    </div>
+                    </fieldset>
 
                     {/* Right Column: 3. Kemandirian Santri + Simpan + Jadwal Target Mendatang */}
                     <div className="lg:col-span-5 space-y-6">
+                      <fieldset
+                        disabled={isFormLocked}
+                        className={`min-w-0 ${isFormLocked ? 'opacity-65' : ''}`}
+                      >
                       <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6">
                         <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-100">
                           <div>
@@ -1329,18 +1401,21 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
 
                           <button
                             type="button"
-                            disabled={savingLog}
+                            disabled={savingLog || isFormLocked || dataLoading}
                             onClick={handleSaveMutabaah}
-                            className="w-full min-h-[48px] px-5 py-3 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-sm font-semibold rounded-xl transition-colors"
+                            className="w-full min-h-[48px] px-5 py-3 bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-400 disabled:hover:bg-slate-400 disabled:opacity-80 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-xl transition-colors"
                           >
-                            {savingLog
+                            {hasSubmittedToday
+                              ? 'Laporan Hari Ini Sudah Dikirim'
+                              : isReportingClosed
+                              ? 'Laporan Ditutup (Dibuka 05:30)'
+                              : savingLog
                               ? 'Menyimpan Laporan...'
-                              : isEditingSavedLog && existingLog
-                              ? `Perbarui Laporan ${formatIndonesianDate(activeDate, true)}`
                               : `Simpan Laporan ${formatIndonesianDate(activeDate, true)}`}
                           </button>
                         </div>
                       </section>
+                      </fieldset>
 
                       {/* Jadwal Target Muraja'ah Mendatang (expandable to show all holiday targets) */}
                       <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
@@ -1538,7 +1613,7 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
                       const kDoneList = KEMANDIRIAN_ITEMS.filter(
                         (item) => log.kemandirian[item.key]
                       );
-                      const canEdit = log.date === activeDate;
+                      const isTodayLog = log.date === activeDate;
                       const isExpanded = Boolean(expandedHistoryDates[log.date]);
                       const submittedAtText = formatSubmittedAt(
                         log.updatedAt || log.createdAt
@@ -1587,32 +1662,12 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
                                   {formatPercent(scores.kemandirianPct)}
                                 </p>
 
-                                {canEdit ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setSholat({ ...log.sholat });
-                                      setMurajaahStatus(getResolvedMurajaahStatus(log));
-                                      setMurajaahNote(log.murajaahNote || '');
-                                      setExtraMurajaah(
-                                        log.extraMurajaah ? [...log.extraMurajaah] : []
-                                      );
-                                      setKemandirian({ ...log.kemandirian });
-                                      setCatatanWali(log.catatanWali || '');
-                                      setSaveFeedback(null);
-                                      setIsEditingSavedLog(true);
-                                      setActiveTab('lapor');
-                                    }}
-                                    className="min-h-[38px] px-3.5 py-1.5 text-xs font-medium text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-lg transition-colors whitespace-nowrap shrink-0"
-                                  >
-                                    Ubah Laporan Hari Ini
-                                  </button>
-                                ) : (
-                                  <span className="text-xs text-slate-400 inline-flex items-center gap-1">
-                                    <Lock className="w-3.5 h-3.5" />
-                                    <span>Terkunci (lewat 23:00)</span>
+                                <span className="text-xs text-slate-400 inline-flex items-center gap-1">
+                                  <Lock className="w-3.5 h-3.5" />
+                                  <span>
+                                    {isTodayLog ? 'Terkirim (1x per hari)' : 'Terkunci'}
                                   </span>
-                                )}
+                                </span>
                               </div>
 
                               <div className="grid md:grid-cols-3 gap-6 text-sm">
