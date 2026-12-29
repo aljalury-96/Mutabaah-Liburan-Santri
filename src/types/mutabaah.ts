@@ -241,6 +241,7 @@ export function isSundayDateKey(dateKey: string): boolean {
 export function cleanTargetNotes(notes?: string): string {
   if (!notes) return '';
   return notes
+    .replace(/\btarget\s+liburan\s+(?:fix|mulai)\b.*$/gi, '')
     .replace(/\s*\(\s*libur\s+ahad\s*\)\s*/gi, ' ')
     .replace(/\s{2,}/g, ' ')
     .trim();

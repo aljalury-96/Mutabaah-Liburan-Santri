@@ -1114,26 +1114,20 @@ export const WaliPortal: React.FC<WaliPortalProps> = ({
                           <div className="flex items-start justify-between gap-3">
                             <div>
                               <h2 className="text-lg font-bold text-slate-900">
-                                2. Target Muraja'ah dari Ustadz
+                                2. Target Muraja'ah Harian
                               </h2>
                               <p className="mt-1 text-sm sm:text-base font-semibold text-slate-800">
                                 {activeTarget?.targetJuz ||
                                   santriProfile?.defaultTargetJuz ||
                                   'Belum ada target khusus tanggal ini'}
                               </p>
-                              {cleanTargetNotes(activeTarget?.notes) ? (
-                                <p className="mt-1.5 text-sm text-slate-600 leading-relaxed">
-                                  Arahan Ustadz: {cleanTargetNotes(activeTarget?.notes)}
-                                </p>
-                              ) : (
-                                <p className="mt-1.5 text-xs text-slate-500">
-                                  {activeTarget
-                                    ? `Target terjadwal untuk ${formatIndonesianDate(activeDate, true)}.`
-                                    : santriProfile?.defaultTargetJuz
-                                    ? 'Mengikuti target default halaqah karena jadwal harian belum diatur khusus.'
-                                    : 'Silakan lakukan murajaah hafalan mandiri bersama orang tua.'}
-                                </p>
-                              )}
+                              <p className="mt-1.5 text-xs text-slate-500">
+                                {activeTarget
+                                  ? `Target terjadwal untuk ${formatIndonesianDate(activeDate, true)}.`
+                                  : santriProfile?.defaultTargetJuz
+                                  ? 'Mengikuti target default halaqah karena jadwal harian belum diatur khusus.'
+                                  : 'Silakan lakukan murajaah hafalan mandiri bersama orang tua.'}
+                              </p>
                             </div>
 
                             <span className="text-base font-bold text-emerald-700 tabular-nums shrink-0">
